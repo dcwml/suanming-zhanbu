@@ -141,3 +141,14 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+.history/
+
+# Project specific
+node_modules/
+.env
+logs/
+uploads/
+public/sitemap.xml
+public/robots.txt
+public/llms.txt
