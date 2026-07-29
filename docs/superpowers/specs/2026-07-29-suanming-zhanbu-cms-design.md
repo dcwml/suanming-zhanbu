@@ -12,7 +12,8 @@
 
 - 只做 CMS，不含 AI 功能。
 - 多语言 URL：默认语言无前缀（/slug），其他语言带前缀（/en/slug）。
-- 页面翻译粒度：content 与 SEO 字段均按语言存储，slug 全语言共用。
+- 页面翻译粒度：content 与 SEO 文本字段按语言存储，slug 与
+featured_image 全语言共用。
 - nav/footer 按语言各存一份；head/body-end 代码全站共用。
 - 部署方式：裸 Node + PM2，上传目录存本地磁盘。
 - sitemap.xml 自动生成；robots.txt、llms.txt 后台 textarea 编辑。
@@ -112,6 +113,7 @@ site_url、home_slug、head_code、body_end_code、robots_txt、llms_txt、
 | id | INT AUTO PK | |
 | slug | VARCHAR(191) UNIQUE | 全语言共用 |
 | name | VARCHAR(191) | 后台显示名称 |
+| featured_image | VARCHAR(500) | 图片 URL，全语言共用 |
 | created_at / updated_at | DATETIME | |
 
 ### page_translations
@@ -124,7 +126,6 @@ site_url、home_slug、head_code、body_end_code、robots_txt、llms_txt、
 | content | MEDIUMTEXT | 页面 HTML，原样输出 |
 | title | VARCHAR(255) | SEO title |
 | description | VARCHAR(500) | meta description |
-| featured_image | VARCHAR(500) | 图片 URL |
 | faq | JSON | [{question, answer}] |
 
 唯一约束：(page_id, lang_code)。
@@ -171,8 +172,8 @@ layout.ejs 固定结构：
 - `<html lang="{lang}" dir="ltr">`。
 - `<title>` 与 `<meta name="description">`。
 - canonical：绝对 URL（site_url + 路径），默认语言无前缀。
-- OG：og:title、og:description、og:url、og:image（绝对 URL）、
-  og:type=website、og:locale。
+- OG：og:title、og:description、og:url、og:image（取 pages.featured_image
+  转绝对 URL，全语言同一张）、og:type=website、og:locale。
 - Twitter：card=summary_large_image、title、description、image。
 - hreflang：对该页面每个"已启用且存在翻译"的语言输出一条
   alternate 链接；x-default 指向默认语言 URL。
@@ -213,8 +214,9 @@ featured_image 为空时省略 og:image / twitter:image。
 
 - 列表：slug、name、各语言翻译状态、编辑/删除入口。
 - 新建：slug + name；slug 校验格式（小写字母数字连字符）且不与保留路径冲突。
-- 编辑页：顶部语言标签切换，每语言一套表单：
-  content（textarea）、title、description、featured_image（URL 输入）、
+- 编辑页：页级字段（name、featured_image URL 输入）不随语言切换；
+  其下语言标签切换，每语言一套表单：
+  content（textarea）、title、description、
   FAQ（问答行可增删，提交为 JSON）。
 - 删除页面：级联删除翻译；home_slug 指向的页面阻止删除。
 
