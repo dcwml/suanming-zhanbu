@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= typeof pageTitle !== 'undefined' ? pageTitle : '管理后台' %> - CMS</title>
+  <link rel="stylesheet" href="/main.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <style>
+    .admin-wrap { display: flex; min-height: 100vh; }
+    .admin-sidebar { width: 220px; background: #1e293b; color: #fff; padding: 1rem; }
+    .admin-sidebar a { color: #cbd5e1; display: block; padding: 0.5rem 0; text-decoration: none; }
+    .admin-sidebar a:hover { color: #fff; }
+    .admin-main { flex: 1; padding: 2rem; }
+    .btn { display: inline-block; padding: 0.5rem 1rem; background: #2563eb; color: #fff; border: none; border-radius: 4px; cursor: pointer; text-decoration: none; }
+    .btn-danger { background: #dc2626; color: #fff; border: none; padding: 0.25rem 0.5rem; border-radius: 4px; cursor: pointer; }
+    .form-group { margin-bottom: 1rem; }
+    .form-group label { display: block; margin-bottom: 0.25rem; font-weight: 600; }
+    .form-group input, .form-group textarea, .form-group select { width: 100%; padding: 0.5rem; border: 1px solid #d1d5db; border-radius: 4px; }
+    .form-group textarea { min-height: 150px; font-family: monospace; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    th, td { padding: 0.75rem; border-bottom: 1px solid #e5e7eb; text-align: left; }
+    .alert-error { padding: 0.75rem; background: #fef2f2; color: #dc2626; border-radius: 4px; margin-bottom: 1rem; }
+    .alert-success { padding: 0.75rem; background: #f0fdf4; color: #16a34a; border-radius: 4px; margin-bottom: 1rem; }
+  </style>
+</head>
+<body>
+  <div class="admin-wrap">
+    <aside class="admin-sidebar">
+      <h3 style="margin-bottom:1rem;">CMS 管理</h3>
+      <a href="/admin"><i class="fas fa-home"></i> 仪表盘</a>
+      <a href="/admin/pages"><i class="fas fa-file"></i> 页面</a>
+      <a href="/admin/languages"><i class="fas fa-language"></i> 语言</a>
+      <a href="/admin/media"><i class="fas fa-image"></i> 媒体</a>
+      <a href="/admin/settings"><i class="fas fa-cog"></i> 设置</a>
+      <form method="POST" action="/admin/logout" style="margin-top:2rem;">
+        <button type="submit" style="background:none;border:none;color:#cbd5e1;cursor:pointer;"><i class="fas fa-sign-out-alt"></i> 退出</button>
+      </form>
+    </aside>
+    <main class="admin-main">
+      <%- body %>
+    </main>
+  </div>
+</body>
+</html>
