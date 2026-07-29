@@ -203,6 +203,17 @@ featured_image 为空时省略 og:image / twitter:image。
 - 鉴权中间件保护除 login 外的所有 /admin 路由，未登录 302 到登录页。
 - `POST /admin/logout` 销毁会话。
 
+### 防暴力破解
+
+- 内存计数器按 IP 记录登录失败次数，不引入额外依赖。
+- 15 分钟内失败满 5 次：该 IP 锁定 15 分钟，
+  期间 POST /admin/login 直接返回 429 与提示文案。
+- 登录成功清零该 IP 计数；计数过期自动清理。
+- 密码比对用 crypto.timingSafeEqual，防时序探测。
+- 每次失败记录日志（时间、IP），便于事后排查。
+- 内存计数依赖单进程：PM2 固定 fork 模式单实例，
+  ecosystem.config.js 中明确配置，重启后计数重置可接受。
+
 ### 语言管理（/admin/languages）
 
 - 列表展示全部语言；新增/编辑表单（langCode、English Name、
@@ -242,6 +253,7 @@ featured_image 为空时省略 og:image / twitter:image。
   返回 500.ejs，不向用户暴露堆栈。
 - 数据库连接失败：启动阶段直接报错退出，日志说明原因。
 - 后台表单校验失败：回显表单 + 错误信息，HTTP 400。
+- 登录锁定期间：返回 429 页面提示稍后重试。
 - 上传失败/超限：媒体页显示错误提示。
 - 日志：console 输出统一格式 `[时间] [级别] 消息`，PM2 收集。
 
@@ -257,6 +269,7 @@ featured_image 为空时省略 og:image / twitter:image。
   - 404：不存在 slug、未启用语言。
   - sitemap.xml、robots.txt、llms.txt 输出。
   - 鉴权：未登录访问 /admin/* 重定向；登录成功/失败。
+  - 防暴力：连续 5 次失败后第 6 次返回 429；成功后计数清零。
   - CRUD：语言、页面、翻译、设置的增删改查。
   - 媒体：上传、列表、删除、非法文件名拒绝。
 
