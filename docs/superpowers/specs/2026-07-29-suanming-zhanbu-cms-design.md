@@ -15,8 +15,13 @@
 - 页面翻译粒度：content 与 SEO 文本字段按语言存储，slug 与
 featured_image 全语言共用。
 - nav/footer 按语言各存一份；head/body-end 代码全站共用。
-- 部署方式：裸 Node + PM2，上传目录存本地磁盘。
-- sitemap.xml 自动生成；robots.txt、llms.txt 后台 textarea 编辑。
+- 部署方式：裸 Node + PM2（fork 单实例），入口 src/server.js，
+  上传目录存本地磁盘。
+- sitemap.xml、robots.txt、llms.txt 均生成实体静态文件响应；
+  后台 textarea 编辑，保存时写入文件；sitemap 支持一键自动生成。
+- 默认语言固定为中文（zh），后台仅展示不可修改。
+- 支持多域名：Host 不在允许列表内返回 404；绝对 URL 用请求 Host 构造。
+- 日志：自写轻量 Logger，按天生成日志文件。
 - 页面保存即发布，不区分草稿/发布状态。
 - 实现方案：EJS 全站 SSR + mysql2 原生 SQL（方案A）。
 
@@ -60,6 +65,8 @@ suanming-zhanbu/
 │   │       └── settings.js
 │   └── lib/
 │       ├── seo.js        # SEO 标签、JSON-LD、hreflang 构造
+│       ├── logger.js     # 轻量 Logger，按天写日志文件
+│       ├── seoFiles.js   # sitemap/robots/llms 生成与写文件
 │       └── html.js       # 转义等小工具
 ├── views/
 │   ├── layout.ejs        # 前台固定模板（head/nav/content/footer）
@@ -68,7 +75,11 @@ suanming-zhanbu/
 │   ├── 500.ejs
 │   └── admin/            # 后台各管理页
 ├── public/
-│   └── main.css          # 全站统一样式
+│   ├── main.css          # 全站统一样式
+│   ├── sitemap.xml       # 生成的静态文件（git 忽略）
+│   ├── robots.txt        # 生成的静态文件（git 忽略）
+│   └── llms.txt          # 生成的静态文件（git 忽略）
+├── logs/                 # 按天日志文件（git 忽略）
 ├── uploads/              # 媒体上传目录（git 忽略，公开访问）
 ├── .env.example
 ├── ecosystem.config.js   # PM2 配置
@@ -88,7 +99,8 @@ suanming-zhanbu/
 - `UPLOAD_DIR`：默认 `./uploads`。
 
 站点级配置存数据库 settings 表（后台可改）：
-site_url、home_slug、head_code、body_end_code、robots_txt、llms_txt、
+allowed_domains（换行分隔，首个为主域名）、home_slug、
+head_code、body_end_code、sitemap_xml、robots_txt、llms_txt、
 以及分语言的 nav_html.{lang}、footer_html.{lang}。
 
 ## 5. 数据模型
@@ -103,7 +115,7 @@ site_url、home_slug、head_code、body_end_code、robots_txt、llms_txt、
 | lang_code | VARCHAR(10) PK | 如 zh、en |
 | english_name | VARCHAR(64) | 如 Chinese |
 | locale_name | VARCHAR(64) | 如 简体中文 |
-| is_default | TINYINT(1) | 全表仅一行为 1 |
+| is_default | TINYINT(1) | 固定 zh 为 1，不可修改 |
 | is_enabled | TINYINT(1) | 停用后前台不渲染 |
 
 ### pages
@@ -141,6 +153,8 @@ site_url、home_slug、head_code、body_end_code、robots_txt、llms_txt、
 
 ### 路由规则
 
+- 域名校验中间件：请求 Host 不在 allowed_domains 内 → 404；
+  允许列表为空时不校验（便于首次部署）。/admin 不受此限制。
 - `GET /` → 用 home_slug 渲染默认语言首页。
 - `GET /{home_slug}` → 301 到 `/`。
 - `GET /{slug}` → 渲染默认语言页面。
@@ -148,7 +162,8 @@ site_url、home_slug、head_code、body_end_code、robots_txt、llms_txt、
 - `GET /en/{home_slug}` → 301 到 `/en`。
 - `GET /en/{slug}` → 渲染英文页面。
 - 语言前缀匹配"已启用且非默认"的语言；无匹配翻译或语言未启用 → 404。
-- `GET /uploads/*`、`GET /main.css` → 静态文件。
+- `GET /uploads/*` → 静态文件；`GET /main.css`、`/sitemap.xml`、
+  `/robots.txt`、`/llms.txt` → public 目录静态响应。
 - 保留路径不允许作为页面 slug：admin、uploads、main.css、
   sitemap.xml、robots.txt、llms.txt，以及任意已存在的语言代码。
 
@@ -171,25 +186,33 @@ layout.ejs 固定结构：
 
 - `<html lang="{lang}" dir="ltr">`。
 - `<title>` 与 `<meta name="description">`。
-- canonical：绝对 URL（site_url + 路径），默认语言无前缀。
+- canonical：绝对 URL（请求 Host + 路径），默认语言无前缀。
 - OG：og:title、og:description、og:url、og:image（取 pages.featured_image
   转绝对 URL，全语言同一张）、og:type=website、og:locale。
 - Twitter：card=summary_large_image、title、description、image。
 - hreflang：对该页面每个"已启用且存在翻译"的语言输出一条
-  alternate 链接；x-default 指向默认语言 URL。
+  alternate 链接；x-default 指向默认语言 URL；域名用请求 Host。
 - JSON-LD：WebPage（name、description、url、inLanguage）；
   faq 非空时追加 FAQPage（mainEntity 为问答对）。
 
 featured_image 为空时省略 og:image / twitter:image。
+绝对 URL 均基于请求 Host 构造（已通过域名校验），协议取
+ X-Forwarded-Proto，缺省 https。
 
-### SEO 文件路由
+### SEO 文件（静态实体文件）
 
-- `GET /sitemap.xml`：遍历启用语言 × 有翻译的页面生成 urlset，
-  每个 url 带 xhtml:link hreflang（含 x-default），lastmod 取 updated_at。
-- `GET /robots.txt`：输出 settings.robots_txt；空则输出默认值
-  （Allow all + Sitemap 行 + Disallow /admin）。
-- `GET /llms.txt`：输出 settings.llms_txt；空则输出
-  `# Site` 一行加 site_url，提示管理员在后台完善。
+三个文件内容存 settings，同时生成实体文件到 public/ 目录，
+由静态中间件直接响应，不走动态路由：
+
+- 后台保存时：写 settings + 同步写 public/ 对应文件。
+- 启动时：若 public/ 文件缺失，从 settings 重建（含空值兜底）。
+- sitemap.xml：后台"自动生成"按钮遍历启用语言 × 有翻译的页面，
+  生成 urlset（每条带 xhtml:link hreflang 含 x-default，
+  lastmod 取 updated_at）填入 textarea；域名用主域名
+  （allowed_domains 首个）；保存时写入文件。
+- robots.txt：为空时生成默认内容（Allow all + Sitemap 行 +
+  Disallow /admin，Sitemap 用主域名）写入文件。
+- llms.txt：为空时写入 `# Site` 加主域名的兜底内容。
 
 ## 8. 管理后台
 
@@ -218,7 +241,7 @@ featured_image 为空时省略 og:image / twitter:image。
 
 - 列表展示全部语言；新增/编辑表单（langCode、English Name、
   Locale Name、isEnabled）。
-- 设为默认：单独 POST 操作，事务内先清后设，保证唯一默认。
+- isDefault 仅展示：固定 zh 为默认语言，不提供修改入口。
 - 阻止操作：停用/删除默认语言；删除已有翻译引用的语言。
 
 ### 页面管理（/admin/pages）
@@ -241,10 +264,12 @@ featured_image 为空时省略 og:image / twitter:image。
 
 ### 站点设置（/admin/settings）
 
-- 常规：site_url、home_slug（下拉选已有页面 slug）。
+- 常规：allowed_domains（textarea，每行一个，首个为主域名）、
+  home_slug（下拉选已有页面 slug）。
 - 代码注入：head_code、body_end_code（textarea）。
 - nav/footer：每个启用语言各一组 textarea。
-- SEO 文件：robots_txt、llms_txt（textarea）。
+- SEO 文件：sitemap_xml（textarea + 自动生成按钮）、
+  robots_txt、llms_txt（textarea）；保存时写入静态文件。
 
 ## 9. 错误处理
 
@@ -255,7 +280,15 @@ featured_image 为空时省略 og:image / twitter:image。
 - 后台表单校验失败：回显表单 + 错误信息，HTTP 400。
 - 登录锁定期间：返回 429 页面提示稍后重试。
 - 上传失败/超限：媒体页显示错误提示。
-- 日志：console 输出统一格式 `[时间] [级别] 消息`，PM2 收集。
+- Host 不在允许列表：前台返回 404 页。
+
+### 日志（lib/logger.js）
+
+- 自写轻量 Logger 类，构造函数参数为 name。
+- name 非空：写 logs/{name}.{date}.log；为空：写 logs/{date}.log；
+  date 格式 YYYY-MM-DD，按天自然切割。
+- 同时输出 console，格式 `[时间] [级别] 消息`，级别 info/warn/error。
+- 追加写入，目录不存在时自动创建；写文件失败不影响请求处理。
 
 ## 10. 测试策略
 
@@ -267,7 +300,10 @@ featured_image 为空时省略 og:image / twitter:image。
   - SEO：title、description、canonical、hreflang、JSON-LD 存在且正确。
   - 301：/{home_slug} → /，/en/{home_slug} → /en。
   - 404：不存在 slug、未启用语言。
-  - sitemap.xml、robots.txt、llms.txt 输出。
+  - sitemap.xml、robots.txt、llms.txt 静态响应；保存后文件更新；
+    sitemap 自动生成内容正确。
+  - 域名校验：合法 Host 正常，非法 Host 404，空列表放行。
+  - Logger：文件命名（含/不含 name）与按天切割。
   - 鉴权：未登录访问 /admin/* 重定向；登录成功/失败。
   - 防暴力：连续 5 次失败后第 6 次返回 429；成功后计数清零。
   - CRUD：语言、页面、翻译、设置的增删改查。
