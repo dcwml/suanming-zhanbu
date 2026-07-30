@@ -28,10 +28,19 @@ function pageObject(page, translation, baseUrl) {
   };
 }
 
+// pages.slug 为 VARCHAR(191)，自动生成的 slug 截断到 180 留出唯一化后缀空间
 function slugify(title) {
   return String(title).toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 180)
+    .replace(/-+$/, '');
+}
+
+// 与 pageService.create/site.js 一致：启用的非默认语言代码会占用 /:langOrSlug 路由
+async function isEnabledLangCode(slug) {
+  const langs = await languageService.getEnabled();
+  return langs.some(l => !l.is_default && l.lang_code === slug);
 }
 
 async function slugExists(slug, excludeId) {
@@ -88,8 +97,15 @@ router.post('/', async (req, res, next) => {
     if (!title || !String(title).trim()) {
       return sendError(res, 400, 'rest_missing_callback_param', '缺少必需参数：title。');
     }
+    // pages.name 为 VARCHAR(191)，超长会触发 MySQL 严格模式错误
+    if (String(title).length > 191) {
+      return sendError(res, 400, 'rest_invalid_param', 'title 过长（最多 191 字符）。');
+    }
     if (slug !== undefined && slug !== '') {
       slug = String(slug);
+      if (slug.length > 191) {
+        return sendError(res, 400, 'rest_invalid_param', 'slug 过长（最多 191 字符）。');
+      }
       if (!pageService.SLUG_PATTERN.test(slug)) {
         return sendError(res, 400, 'rest_invalid_param', 'slug 格式无效（小写字母/数字/连字符）。');
       }
@@ -127,13 +143,22 @@ async function updatePage(req, res, next) {
     if (!page) return;
     const { title, content } = req.body || {};
     let { slug } = req.body || {};
+    if (title !== undefined && String(title).length > 191) {
+      return sendError(res, 400, 'rest_invalid_param', 'title 过长（最多 191 字符）。');
+    }
     if (slug !== undefined && slug !== page.slug) {
       slug = String(slug);
+      if (slug.length > 191) {
+        return sendError(res, 400, 'rest_invalid_param', 'slug 过长（最多 191 字符）。');
+      }
       if (!pageService.SLUG_PATTERN.test(slug)) {
         return sendError(res, 400, 'rest_invalid_param', 'slug 格式无效。');
       }
       if (await slugExists(slug, page.id) || pageService.RESERVED_SLUGS.includes(slug)) {
         return sendError(res, 400, 'rest_slug_exists', '该 slug 已存在。');
+      }
+      if (await isEnabledLangCode(slug)) {
+        return sendError(res, 400, 'rest_slug_exists', 'slug 与语言代码冲突。');
       }
     } else {
       slug = undefined;

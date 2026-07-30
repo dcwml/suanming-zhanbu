@@ -159,6 +159,28 @@ describe('wp-json pages/posts', () => {
     assert.strictEqual(res.body.code, 'rest_slug_exists');
   });
 
+  it('update slug to an enabled language code returns 400 and keeps slug', async () => {
+    const created = await createViaApi({ title: 'L', slug: 'lang-page' });
+    const res = await request(app).post('/wp-json/wp/v2/pages/' + created.body.id)
+      .set('Authorization', auth()).send({ slug: 'en' }); // seed 启用 zh(默认)/en
+    assert.strictEqual(res.status, 400);
+    assert.strictEqual(res.body.code, 'rest_slug_exists');
+    const detail = await request(app).get('/wp-json/wp/v2/pages/' + created.body.id).set('Authorization', auth());
+    assert.strictEqual(detail.body.slug, 'lang-page');
+  });
+
+  it('over-long explicit slug returns 400 rest_invalid_param', async () => {
+    const res = await createViaApi({ title: 'X', slug: 'a'.repeat(192) });
+    assert.strictEqual(res.status, 400);
+    assert.strictEqual(res.body.code, 'rest_invalid_param');
+  });
+
+  it('over-long title returns 400 rest_invalid_param', async () => {
+    const res = await createViaApi({ title: 't'.repeat(192), slug: 'ok-slug' });
+    assert.strictEqual(res.status, 400);
+    assert.strictEqual(res.body.code, 'rest_invalid_param');
+  });
+
   it('posts endpoints are an alias of pages', async () => {
     const created = await request(app).post('/wp-json/wp/v2/posts')
       .set('Authorization', auth()).send({ title: 'Blog', slug: 'blog-1', content: '<p>b</p>' });
