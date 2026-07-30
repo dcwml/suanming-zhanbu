@@ -85,4 +85,44 @@ describe('pageService', () => {
     const pages = await pageService.getAll();
     await assert.rejects(() => pageService.remove(pages[0].id), /home/i);
   });
+
+  it('create returns insertId', async () => {
+    const id = await pageService.create({ slug: 'ret-id', name: 'RetId' });
+    assert.ok(Number.isInteger(id) && id > 0);
+  });
+
+  it('getById returns page or null', async () => {
+    const id = await pageService.create({ slug: 'byid', name: 'ById' });
+    const page = await pageService.getById(id);
+    assert.strictEqual(page.slug, 'byid');
+    assert.strictEqual(await pageService.getById(999999), null);
+  });
+
+  it('getTranslation returns row or null', async () => {
+    const id = await pageService.create({ slug: 'tr', name: 'Tr' });
+    assert.strictEqual(await pageService.getTranslation(id, 'en'), null);
+    await pageService.saveTranslation(id, 'en', { content: '<p>c</p>', title: 't' });
+    const tr = await pageService.getTranslation(id, 'en');
+    assert.strictEqual(tr.content, '<p>c</p>');
+    assert.strictEqual(tr.title, 't');
+  });
+
+  it('updateBasic updates provided fields only', async () => {
+    const id = await pageService.create({ slug: 'ub', name: 'Old' });
+    await pageService.updateBasic(id, { slug: 'ub-new' });
+    let page = await pageService.getById(id);
+    assert.strictEqual(page.slug, 'ub-new');
+    assert.strictEqual(page.name, 'Old');
+    await pageService.updateBasic(id, { name: 'New' });
+    page = await pageService.getById(id);
+    assert.strictEqual(page.slug, 'ub-new');
+    assert.strictEqual(page.name, 'New');
+  });
+
+  it('updateBasic with no fields still touches updated_at', async () => {
+    const id = await pageService.create({ slug: 'touch', name: 'T' });
+    await pageService.updateBasic(id, {});
+    const page = await pageService.getById(id);
+    assert.ok(page.updated_at);
+  });
 });

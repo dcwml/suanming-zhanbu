@@ -39,7 +39,8 @@ async function create({ slug, name }) {
   if ([...RESERVED_SLUGS, ...langCodes].includes(slug)) {
     throw new Error('Slug is reserved and cannot be used');
   }
-  await getPool().execute('INSERT INTO pages (slug, name) VALUES (?, ?)', [slug, name]);
+  const [result] = await getPool().execute('INSERT INTO pages (slug, name) VALUES (?, ?)', [slug, name]);
+  return result.insertId;
 }
 
 async function update(id, { name, featured_image }) {
@@ -47,6 +48,29 @@ async function update(id, { name, featured_image }) {
     'UPDATE pages SET name = ?, featured_image = ? WHERE id = ?',
     [name, featured_image || '', id]
   );
+}
+
+async function getById(id) {
+  const [rows] = await getPool().execute('SELECT * FROM pages WHERE id = ?', [id]);
+  return rows[0] || null;
+}
+
+async function getTranslation(pageId, langCode) {
+  const [rows] = await getPool().execute(
+    'SELECT * FROM page_translations WHERE page_id = ? AND lang_code = ?', [pageId, langCode]
+  );
+  return rows[0] || null;
+}
+
+// 按提供的字段局部更新；无字段时仅 touch updated_at（供 API 更新 content 后刷新 modified）
+async function updateBasic(id, { slug, name }) {
+  const sets = [];
+  const params = [];
+  if (slug !== undefined) { sets.push('slug = ?'); params.push(slug); }
+  if (name !== undefined) { sets.push('name = ?'); params.push(name); }
+  sets.push('updated_at = CURRENT_TIMESTAMP');
+  params.push(id);
+  await getPool().execute(`UPDATE pages SET ${sets.join(', ')} WHERE id = ?`, params);
 }
 
 async function saveTranslation(pageId, langCode, { content, title, description, faq }) {
@@ -70,4 +94,6 @@ async function remove(id) {
   await getPool().execute('DELETE FROM pages WHERE id = ?', [id]);
 }
 
-module.exports = { getAll, getBySlug, getPageWithTranslation, create, update, saveTranslation, remove };
+module.exports = { getAll, getBySlug, getPageWithTranslation, create, update, saveTranslation, remove, getById, getTranslation, updateBasic };
+module.exports.RESERVED_SLUGS = RESERVED_SLUGS;
+module.exports.SLUG_PATTERN = SLUG_PATTERN;
