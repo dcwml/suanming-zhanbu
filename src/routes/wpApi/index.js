@@ -55,6 +55,10 @@ router.use(express.json({ limit: '10mb' }));
 router.use('/wp/v2/users', require('./users'));
 router.use('/wp/v2/media', require('./media'));
 
+const pagesRouter = require('./pages');
+router.use('/wp/v2/pages', pagesRouter);
+router.use('/wp/v2/posts', pagesRouter); // posts 是 pages 的别名（spec 决策 3）
+
 // JSON 404（不走 EJS 模板）
 router.use((req, res) => { sendError(res, 404, 'rest_no_route', '未找到匹配的路由。'); });
 
