@@ -17,5 +17,6 @@ router.use('/languages', require('./languages'));
 router.use('/pages', require('./pages'));
 router.use('/media', require('./media'));
 router.use('/settings', require('./settings'));
+router.use('/app-passwords', require('./appPasswords'));
 
 module.exports = router;
