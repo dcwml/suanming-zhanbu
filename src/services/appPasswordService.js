@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const settingService = require('./settingService');
 const config = require('../config');
+const { getPool } = require('../db/pool');
 
 const SETTING_KEY = 'app_passwords';
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -12,8 +13,32 @@ async function list() {
   try { return JSON.parse(val); } catch (err) { return []; }
 }
 
-async function save(items) {
-  await settingService.set(SETTING_KEY, JSON.stringify(items));
+// 事务 + 行锁串行化读改写，避免并发覆盖丢失条目
+async function withItemsLocked(fn) {
+  const conn = await getPool().getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.execute(
+      'SELECT setting_value FROM settings WHERE setting_key = ? FOR UPDATE', [SETTING_KEY]
+    );
+    let items = [];
+    if (rows.length > 0 && rows[0].setting_value) {
+      try { items = JSON.parse(rows[0].setting_value); } catch (err) { items = []; }
+    }
+    const result = await fn(items);
+    await conn.execute(
+      `INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
+      [SETTING_KEY, JSON.stringify(items)]
+    );
+    await conn.commit();
+    return result;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
 }
 
 function generatePassword() {
@@ -27,18 +52,18 @@ function formatPassword(pw) {
 }
 
 async function create(name) {
-  const items = await list();
-  const item = { name, password: generatePassword(), created_at: new Date().toISOString(), last_used_at: null };
-  items.push(item);
-  await save(items);
-  return item;
+  return withItemsLocked(async (items) => {
+    const item = { name, password: generatePassword(), created_at: new Date().toISOString(), last_used_at: null };
+    items.push(item);
+    return item;
+  });
 }
 
 async function remove(index) {
-  const items = await list();
-  if (!Number.isInteger(index) || index < 0 || index >= items.length) throw new Error('Invalid index');
-  items.splice(index, 1);
-  await save(items);
+  await withItemsLocked(async (items) => {
+    if (!Number.isInteger(index) || index < 0 || index >= items.length) throw new Error('Invalid index');
+    items.splice(index, 1);
+  });
 }
 
 function safeCompare(a, b) {
@@ -57,8 +82,11 @@ async function verify(username, password) {
     if (safeCompare(candidate, items[i].password) && matched === -1) matched = i;
   }
   if (!userOk || matched === -1) return false;
-  items[matched].last_used_at = new Date().toISOString();
-  await save(items);
+  const matchedPassword = items[matched].password;
+  await withItemsLocked(async (lockedItems) => {
+    const item = lockedItems.find((it) => it.password === matchedPassword);
+    if (item) item.last_used_at = new Date().toISOString();
+  });
   return true;
 }
 
