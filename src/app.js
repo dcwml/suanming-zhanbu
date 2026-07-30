@@ -12,6 +12,9 @@ function createApp() {
   app.set('view engine', 'ejs');
   app.set('views', path.join(__dirname, '..', 'views'));
 
+  // /wp-json 全部返回 JSON，且不经过全局 body parser
+  app.use('/wp-json', require('./routes/wpApi'));
+
   app.use(express.urlencoded({ extended: true }));
   app.use(express.json());
 
